@@ -1,0 +1,990 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User Management
+model User {
+  id                String   @id @default(cuid())
+  email             String   @unique
+  emailVerified     DateTime?
+  password          String?
+  name              String?
+  image             String?
+  phone             String?
+  dateOfBirth       DateTime?
+  ssn               String?  // Encrypted
+  address           Json?    // Street, city, state, zip
+  kycStatus         KycStatus @default(PENDING)
+  kycVerifiedAt     DateTime?
+  riskProfile       RiskProfile @default(CONSERVATIVE)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // NextAuth
+  accounts          Account[]
+  sessions          Session[]
+  
+  // Relationships
+  financialAccounts FinancialAccount[]
+  portfolios        Portfolio[]
+  subscriptions     Subscription[]
+  businessProfiles  BusinessProfile[]
+  creditApplications CreditApplication[]
+  transactions      Transaction[]
+  notifications     Notification[]
+  supportTickets    SupportTicket[]
+  auditLogs        AuditLog[]
+  riskAssessments   RiskAssessment[]
+  estatePlans      EstatePlan[]
+  cryptoWallets     CryptoWallet[]
+  stakingPositions  StakingPosition[]
+  yieldFarmingPositions YieldFarmingPosition[]
+  complianceDocuments ComplianceDocument[]
+  amlScreenings    AMLScreening[]
+  marketAlerts     MarketAlert[]
+  referrals        Referral[] @relation("Referrer")
+  referredUsers    Referral[] @relation("Referred")
+  apiKeys          APIKey[]
+
+  @@map("users")
+}
+
+// NextAuth Models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verificationtokens")
+}
+
+// User Account Management
+model FinancialAccount {
+  id                String        @id @default(cuid())
+  userId            String
+  accountNumber     String        @unique
+  accountType       AccountType
+  institution       String
+  institutionLogo   String?
+  balance           Decimal       @default(0)
+  currency          String        @default("USD")
+  isActive          Boolean       @default(true)
+  lastSync          DateTime?
+  plaidAccessToken  String?       // Encrypted
+  plaidAccountId    String?
+  metadata          Json?         // Additional account data
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user              User          @relation(fields: [userId], references: [id])
+  transactions      Transaction[]
+
+  @@map("financial_accounts")
+}
+
+// Portfolio Management
+model Portfolio {
+  id                String          @id @default(cuid())
+  userId            String
+  name              String
+  description       String?
+  portfolioType     PortfolioType   @default(INDIVIDUAL)
+  riskLevel         RiskLevel       @default(MODERATE)
+  totalValue        Decimal         @default(0)
+  isActive          Boolean         @default(true)
+  autoRebalance     Boolean         @default(false)
+  rebalanceThreshold Decimal        @default(5.0) // Percentage
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  user              User            @relation(fields: [userId], references: [id])
+  holdings          Holding[]
+  goals             PortfolioGoal[]
+  transactions      Transaction[]
+
+  @@map("portfolios")
+}
+
+model Holding {
+  id                String        @id @default(cuid())
+  portfolioId       String
+  assetType         AssetType
+  assetId           String        // Symbol for stocks/crypto, contract address for crypto
+  assetName         String
+  quantity          Decimal       @default(0)
+  averagePrice      Decimal       @default(0)
+  currentPrice      Decimal?      @default(0)
+  totalValue        Decimal       @default(0)
+  unrealizedGain    Decimal       @default(0)
+  percentage        Decimal       @default(0) // Portfolio allocation percentage
+  purchaseDate      DateTime?
+  lastUpdated       DateTime      @default(now())
+
+  portfolio         Portfolio     @relation(fields: [portfolioId], references: [id])
+  transactions      Transaction[]
+
+  @@map("holdings")
+}
+
+// Portfolio Goals
+model PortfolioGoal {
+  id                String    @id @default(cuid())
+  portfolioId       String
+  name              String
+  description       String?
+  goalType          GoalType
+  targetAmount      Decimal
+  targetDate        DateTime
+  currentAmount     Decimal   @default(0)
+  priority          GoalPriority @default(MEDIUM)
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  portfolio         Portfolio @relation(fields: [portfolioId], references: [id])
+
+  @@map("portfolio_goals")
+}
+
+// Business Bank Accounts
+model BusinessBankAccount {
+  id                String        @id @default(cuid())
+  businessProfileId String
+  institutionName   String
+  accountType       AccountType
+  balance           Decimal       @default(0)
+  lastSync          DateTime?
+  plaidAccessToken  String?       // Encrypted
+  plaidAccountId    String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  businessProfile   BusinessProfile @relation(fields: [businessProfileId], references: [id])
+
+  @@map("business_bank_accounts")
+}
+
+// Business Profiles
+model BusinessProfile {
+  id                String            @id @default(cuid())
+  userId            String
+  businessName      String
+  businessType      BusinessType
+  ein               String?           // Encrypted
+  businessAddress   Json              // Street, city, state, zip
+  businessPhone     String?
+  businessEmail     String?
+  website           String?
+  yearsInBusiness   Int
+  annualRevenue     Decimal?
+  employeeCount     Int?
+  industry          String
+  stateOfIncorporation String?
+  dateFounded       DateTime?
+  creditScore       Int?
+  isVerified        Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  user              User              @relation(fields: [userId], references: [id])
+  creditApplications CreditApplication[]
+  bankAccounts      BusinessBankAccount[]
+  invoices          Invoice[]
+
+  @@map("business_profiles")
+}
+
+// Business Credit Applications
+model CreditApplication {
+  id                String              @id @default(cuid())
+  userId            String
+  businessProfileId String
+  applicationType   CreditType
+  requestedAmount   Decimal
+  approvedAmount    Decimal?
+  interestRate      Decimal?
+  term              Int?                // In months
+  status            ApplicationStatus  @default(DRAFT)
+  purpose           String?
+  collateral        String?
+  personalGuarantee Boolean             @default(false)
+  applicationData   Json                // Form responses
+  documents         Json?               // Uploaded documents
+  decisionDate      DateTime?
+  fundedDate        DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  user              User                @relation(fields: [userId], references: [id])
+  businessProfile   BusinessProfile     @relation(fields: [businessProfileId], references: [id])
+  payments          Payment[]
+
+  @@map("credit_applications")
+}
+
+// Payment Processing
+model Payment {
+  id                    String            @id @default(cuid())
+  creditApplicationId   String
+  amount                Decimal
+  dueDate               DateTime
+  paidDate              DateTime?
+  status                PaymentStatus     @default(PENDING)
+  lateFee               Decimal           @default(0)
+  principalAmount       Decimal
+  interestAmount        Decimal
+  remainingBalance      Decimal
+  stripePaymentIntentId String?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  creditApplication     CreditApplication @relation(fields: [creditApplicationId], references: [id])
+
+  @@map("payments")
+}
+
+// Transactions
+model Transaction {
+  id                String          @id @default(cuid())
+  userId            String
+  accountId         String?
+  portfolioId       String?
+  holdingId         String?
+  cryptoWalletId    String?
+  transactionType   TransactionType
+  assetType         AssetType
+  assetId           String?
+  assetName         String?
+  quantity          Decimal
+  price             Decimal
+  totalAmount       Decimal
+  fees              Decimal         @default(0)
+  netAmount         Decimal
+  description       String?
+  transactionDate   DateTime
+  settlementDate    DateTime?
+  status            TransactionStatus @default(PENDING)
+  metadata          Json?           // Additional transaction data
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  user              User            @relation(fields: [userId], references: [id])
+  account           FinancialAccount? @relation(fields: [accountId], references: [id])
+  portfolio         Portfolio?      @relation(fields: [portfolioId], references: [id])
+  holding           Holding?        @relation(fields: [holdingId], references: [id])
+  cryptoWallet      CryptoWallet?   @relation(fields: [cryptoWalletId], references: [id])
+
+  @@map("transactions")
+}
+
+// Subscriptions
+model Subscription {
+  id                String            @id @default(cuid())
+  userId            String
+  planType          SubscriptionPlan
+  status            SubscriptionStatus @default(ACTIVE)
+  stripeCustomerId  String?
+  stripeSubscriptionId String?
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd Boolean           @default(false)
+  trialEnd          DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  user              User              @relation(fields: [userId], references: [id])
+
+  @@map("subscriptions")
+}
+
+// Notifications
+model Notification {
+  id          String             @id @default(cuid())
+  userId      String
+  type        NotificationType
+  title       String
+  message     String
+  isRead      Boolean            @default(false)
+  priority    NotificationPriority @default(MEDIUM)
+  metadata    Json?              // Additional notification data
+  createdAt   DateTime           @default(now())
+
+  user        User               @relation(fields: [userId], references: [id])
+
+  @@map("notifications")
+}
+
+// Support System
+model SupportTicket {
+  id          String       @id @default(cuid())
+  userId      String
+  subject     String
+  description String
+  priority    TicketPriority @default(MEDIUM)
+  status      TicketStatus  @default(OPEN)
+  category    TicketCategory
+  assignedTo  String?       // Admin user ID
+  resolvedAt  DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  user        User          @relation(fields: [userId], references: [id])
+
+  @@map("support_tickets")
+}
+
+// Audit Logs
+model AuditLog {
+  id        String    @id @default(cuid())
+  userId    String
+  action    String
+  resource  String    // Table or resource name
+  resourceId String?  // ID of the resource
+  oldValues Json?     // Previous values
+  newValues Json?     // New values
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+// Risk Assessment
+model RiskAssessment {
+  id                String    @id @default(cuid())
+  userId            String
+  assessmentDate    DateTime  @default(now())
+  riskScore         Int       // 0-100
+  riskProfile       RiskProfile
+  answers           Json      // Array of question answers
+  recommendations   Json?     // Array of recommendations
+  expiresAt         DateTime?
+  createdAt         DateTime  @default(now())
+
+  user              User      @relation(fields: [userId], references: [id])
+
+  @@map("risk_assessments")
+}
+
+// Estate Planning
+model EstatePlan {
+  id                String        @id @default(cuid())
+  userId            String
+  planName          String
+  totalValue        Decimal       @default(0)
+  isActive          Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user              User          @relation(fields: [userId], references: [id])
+  beneficiaries     Beneficiary[]
+  trusts            Trust[]
+  documents         EstateDocument[]
+
+  @@map("estate_plans")
+}
+
+model Beneficiary {
+  id                String      @id @default(cuid())
+  estatePlanId      String
+  firstName         String
+  lastName          String
+  relationship      String
+  percentage        Decimal     // 0-100
+  contactInfo       Json?       // Phone, email, address
+  isContingent      Boolean     @default(false)
+  createdAt         DateTime    @default(now())
+
+  estatePlan        EstatePlan  @relation(fields: [estatePlanId], references: [id])
+
+  @@map("beneficiaries")
+}
+
+model Trust {
+  id                String      @id @default(cuid())
+  estatePlanId      String
+  trustName         String
+  trustType         TrustType
+  trustee           String
+  beneficiaryId     String
+  assets            Json?       // Array of asset IDs and values
+  terms             String?     // Trust terms and conditions
+  isActive          Boolean     @default(true)
+  createdAt         DateTime    @default(now())
+
+  estatePlan        EstatePlan  @relation(fields: [estatePlanId], references: [id])
+
+  @@map("trusts")
+}
+
+model EstateDocument {
+  id                String      @id @default(cuid())
+  estatePlanId      String
+  documentType      EstateDocumentType
+  fileName          String
+  fileUrl           String
+  uploadedAt        DateTime    @default(now())
+
+  estatePlan        EstatePlan  @relation(fields: [estatePlanId], references: [id])
+
+  @@map("estate_documents")
+}
+
+// Invoice Factoring
+model Invoice {
+  id                String              @id @default(cuid())
+  businessProfileId String
+  invoiceNumber     String              @unique
+  customerName      String
+  customerEmail     String?
+  amount            Decimal
+  dueDate           DateTime
+  status            InvoiceStatus       @default(UNPAID)
+  description       String?
+  uploadedAt        DateTime            @default(now())
+  paidAt            DateTime?
+  createdAt         DateTime            @default(now())
+
+  businessProfile   BusinessProfile     @relation(fields: [businessProfileId], references: [id])
+  factoringAgreements FactoringAgreement[]
+
+  @@map("invoices")
+}
+
+model FactoringAgreement {
+  id                    String    @id @default(cuid())
+  invoiceId             String
+  factorRate            Decimal   // Percentage (e.g., 2.5 for 2.5%)
+  advanceAmount         Decimal
+  feeAmount             Decimal
+  netAmount             Decimal   // Advance amount minus fees
+  agreementDate         DateTime  @default(now())
+  customerPaymentDate   DateTime?
+  status                FactoringStatus @default(ACTIVE)
+  notes                 String?
+
+  invoice               Invoice   @relation(fields: [invoiceId], references: [id])
+
+  @@map("factoring_agreements")
+}
+
+// Crypto Wallet Management
+model CryptoWallet {
+  id                String        @id @default(cuid())
+  userId            String
+  walletName        String
+  walletType        CryptoWalletType
+  blockchain        String        // ethereum, bitcoin, etc.
+  address           String
+  isActive          Boolean       @default(true)
+  balance           Decimal       @default(0)
+  lastSync          DateTime?
+  metadata          Json?         // Additional wallet data
+  createdAt         DateTime      @default(now())
+
+  user              User          @relation(fields: [userId], references: [id])
+  transactions      Transaction[]
+
+  @@map("crypto_wallets")
+}
+
+// Staking and Yield Farming
+model StakingPosition {
+  id                String    @id @default(cuid())
+  userId            String
+  walletId          String?
+  assetId           String    // Crypto symbol
+  protocol          String    // Staking protocol name
+  stakedAmount      Decimal
+  rewardRate        Decimal   // APY as percentage
+  totalRewards      Decimal   @default(0)
+  lastRewardDate    DateTime?
+  lockEndDate       DateTime?
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+
+  user              User      @relation(fields: [userId], references: [id])
+
+  @@map("staking_positions")
+}
+
+model YieldFarmingPosition {
+  id                String    @id @default(cuid())
+  userId            String
+  walletId          String?
+  protocol          String
+  token0            String
+  token1            String
+  lpTokens          Decimal
+  value             Decimal
+  apy               Decimal
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+
+  user              User      @relation(fields: [userId], references: [id])
+
+  @@map("yield_farming_positions")
+}
+
+// Compliance and KYC
+model ComplianceDocument {
+  id                String          @id @default(cuid())
+  userId            String
+  documentType      ComplianceDocumentType
+  documentName      String
+  fileUrl           String
+  status            DocumentStatus  @default(PENDING)
+  verifiedBy        String?         // Admin user ID
+  verifiedAt        DateTime?
+  expiresAt         DateTime?
+  createdAt         DateTime        @default(now())
+
+  user              User            @relation(fields: [userId], references: [id])
+
+  @@map("compliance_documents")
+}
+
+model AMLScreening {
+  id                String        @id @default(cuid())
+  userId            String
+  screeningType     AMlScreeningType
+  status            ScreeningStatus
+  result            Json?         // Screening results
+  checkedAt         DateTime      @default(now())
+  nextCheck         DateTime?
+  createdAt         DateTime      @default(now())
+
+  user              User          @relation(fields: [userId], references: [id])
+
+  @@map("aml_screenings")
+}
+
+// Market Data
+model PriceHistory {
+  id                String    @id @default(cuid())
+  assetId           String    // Symbol or contract address
+  assetType         AssetType
+  price             Decimal
+  volume24h         Decimal?
+  marketCap         Decimal?
+  timestamp         DateTime  @default(now())
+
+  @@map("price_history")
+}
+
+model MarketAlert {
+  id                String        @id @default(cuid())
+  userId            String
+  assetId           String
+  assetType         AssetType
+  alertType         AlertType
+  condition         AlertCondition
+  threshold         Decimal
+  isActive          Boolean       @default(true)
+  lastTriggered     DateTime?
+  createdAt         DateTime      @default(now())
+
+  user              User          @relation(fields: [userId], references: [id])
+
+  @@map("market_alerts")
+}
+
+// Referral System
+model Referral {
+  id                String        @id @default(cuid())
+  referrerUserId    String
+  referredUserId    String
+  status            ReferralStatus @default(PENDING)
+  rewardAmount      Decimal       @default(0)
+  rewardType        RewardType?
+  completedAt       DateTime?
+  createdAt         DateTime      @default(now())
+
+  referrer          User          @relation("Referrer", fields: [referrerUserId], references: [id])
+  referred          User          @relation("Referred", fields: [referredUserId], references: [id])
+
+  @@unique([referrerUserId, referredUserId])
+  @@map("referrals")
+}
+
+// API and Webhook Management
+model APIKey {
+  id                String    @id @default(cuid())
+  userId            String
+  keyName           String
+  keyHash           String    // Hashed API key
+  permissions       Json      // Array of permissions
+  rateLimit         Int       // Requests per hour
+  isActive          Boolean   @default(true)
+  lastUsed          DateTime?
+  expiresAt         DateTime?
+  createdAt         DateTime  @default(now())
+
+  user              User      @relation(fields: [userId], references: [id])
+
+  @@map("api_keys")
+}
+
+model WebhookEvent {
+  id                String        @id @default(cuid())
+  eventType         WebhookEventType
+  data              Json          // Event payload
+  signature         String?
+  processed         Boolean       @default(false)
+  processedAt       DateTime?
+  retryCount        Int           @default(0)
+  createdAt         DateTime      @default(now())
+
+  @@map("webhook_events")
+}
+
+// Enums
+enum KycStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+enum RiskProfile {
+  CONSERVATIVE
+  MODERATE
+  AGGRESSIVE
+  VERY_AGGRESSIVE
+}
+
+enum AccountType {
+  CHECKING
+  SAVINGS
+  INVESTMENT
+  CREDIT
+  BUSINESS_CHECKING
+  BUSINESS_SAVINGS
+  MONEY_MARKET
+  CD
+  IRA
+  ROTH_IRA
+  TRADITIONAL_IRA
+  FOUR01K
+}
+
+enum PortfolioType {
+  INDIVIDUAL
+  JOINT
+  TRUST
+  IRA
+  ROTH_IRA
+  FOUR01K
+  BUSINESS
+}
+
+enum RiskLevel {
+  CONSERVATIVE
+  MODERATE
+  AGGRESSIVE
+  VERY_AGGRESSIVE
+}
+
+enum GoalType {
+  RETIREMENT
+  HOME_PURCHASE
+  EDUCATION
+  EMERGENCY_FUND
+  BUSINESS_INVESTMENT
+  WEALTH_TRANSFER
+  CUSTOM
+}
+
+enum GoalPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AssetType {
+  STOCK
+  ETF
+  MUTUAL_FUND
+  BOND
+  CRYPTO
+  NFT
+  COMMODITY
+  REAL_ESTATE
+  CASH
+}
+
+enum BusinessType {
+  LLC
+  CORP
+  SOLE_PROPRIETORSHIP
+  PARTNERSHIP
+  NON_PROFIT
+}
+
+enum CreditType {
+  SBA_LOAN
+  LINE_OF_CREDIT
+  INVOICE_FACTORING
+  EQUIPMENT_FINANCING
+  WORKING_CAPITAL
+  BUSINESS_CREDIT_CARD
+  MERCHANT_CASH_ADVANCE
+  REVENUE_BASED_FINANCING
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  FUNDED
+  PAID_OFF
+  DEFAULTED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  LATE
+  PARTIAL
+  DEFAULTED
+}
+
+enum TransactionType {
+  BUY
+  SELL
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER
+  DIVIDEND
+  INTEREST
+  FEE
+  REBALANCE
+  AUTO_INVESTMENT
+}
+
+enum TransactionStatus {
+  PENDING
+  EXECUTED
+  FAILED
+  CANCELLED
+}
+
+enum SubscriptionPlan {
+  FREE
+  BASIC
+  PREMIUM
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  PAST_DUE
+  UNPAID
+  INCOMPLETE
+}
+
+enum NotificationType {
+  PAYMENT_DUE
+  PAYMENT_RECEIVED
+  PORTFOLIO_UPDATE
+  MARKET_ALERT
+  SYSTEM_MAINTENANCE
+  SECURITY_ALERT
+  KYC_UPDATE
+  CREDIT_APPLICATION_UPDATE
+}
+
+enum NotificationPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  PENDING_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum TicketCategory {
+  GENERAL
+  TECHNICAL
+  BILLING
+  SECURITY
+  COMPLIANCE
+  FEATURE_REQUEST
+  BUG_REPORT
+}
+
+enum TrustType {
+  REVOCABLE
+  IRREVOCABLE
+  SPENDTHRIFT
+  CHARITABLE
+  SPECIAL_NEEDS
+}
+
+enum EstateDocumentType {
+  WILL
+  TRUST_AGREEMENT
+  POWER_OF_ATTORNEY
+  HEALTHCARE_DIRECTIVE
+  BIRTH_CERTIFICATE
+  MARRIAGE_CERTIFICATE
+  PROPERTY_DEED
+  INSURANCE_POLICY
+  OTHER
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PAID
+  OVERDUE
+  DISPUTED
+  WRITTEN_OFF
+}
+
+enum FactoringStatus {
+  ACTIVE
+  COMPLETED
+  DEFAULTED
+  CANCELLED
+}
+
+enum CryptoWalletType {
+  HOT_WALLET
+  COLD_WALLET
+  HARDWARE_WALLET
+  EXCHANGE_WALLET
+  CUSTODIAL
+  NON_CUSTODIAL
+}
+
+enum ComplianceDocumentType {
+  IDENTIFICATION
+  PROOF_OF_ADDRESS
+  TAX_FORM
+  BANK_STATEMENT
+  FINANCIAL_STATEMENT
+  BUSINESS_LICENSE
+  INSURANCE_CERTIFICATE
+  OTHER
+}
+
+enum DocumentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+enum AMlScreeningType {
+  INITIAL
+  PERIODIC
+  ENHANCED_DUE_DILIGENCE
+  TRANSACTION_MONITORING
+}
+
+enum ScreeningStatus {
+  CLEAR
+  MATCH
+  REVIEW_REQUIRED
+  BLOCKED
+}
+
+enum AlertType {
+  PRICE_ABOVE
+  PRICE_BELOW
+  VOLUME_SPIKE
+  NEWS_SENTIMENT
+  TECHNICAL_INDICATOR
+}
+
+enum AlertCondition {
+  GREATER_THAN
+  LESS_THAN
+  EQUALS
+  PERCENT_CHANGE
+}
+
+enum ReferralStatus {
+  PENDING
+  COMPLETED
+  EXPIRED
+  CANCELLED
+}
+
+enum RewardType {
+  CASH
+  CREDITS
+  DISCOUNT
+  COMMISSION
+}
+
+enum WebhookEventType {
+  STRIPE_PAYMENT_SUCCEEDED
+  STRIPE_SUBSCRIPTION_UPDATED
+  STRIPE_INVOICE_PAYMENT_FAILED
+  PLAID_TRANSACTION_SYNC
+  COINBASE_WEBHOOK
+  OPENSEA_SALE
+  PRICE_ALERT_TRIGGERED
+  KYC_STATUS_CHANGED
+}
